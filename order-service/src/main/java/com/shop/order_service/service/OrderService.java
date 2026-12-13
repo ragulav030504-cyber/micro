@@ -1,26 +1,38 @@
 package com.shop.order_service.service;
 
-import com.shop.order_service.client.ProductClient;
-import com.shop.order_service.dto.*;
-import com.shop.order_service.entity.Order;
-import com.shop.order_service.entity.OrderItem;
-import com.shop.order_service.entity.OrderStatus;
-import com.shop.order_service.exception.InsufficientStockException;
-import com.shop.order_service.exception.OrderNotFoundException;
-import com.shop.order_service.repository.OrderRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.math.BigDecimal;
 import java.util.List;
 
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.shop.order_service.client.ProductClient;
+import com.shop.order_service.dto.CreateOrderRequest;
+import com.shop.order_service.dto.OrderItemRequest;
+import com.shop.order_service.dto.OrderItemResponse;
+import com.shop.order_service.dto.OrderResponse;
+import com.shop.order_service.dto.ProductDto;
+import com.shop.order_service.entity.Order;
+import com.shop.order_service.entity.OrderItem;
+import com.shop.order_service.entity.OrderStatus;
+import com.shop.order_service.event.EventPublisher;
+import com.shop.order_service.event.OrderCreatedEvent;
+import com.shop.order_service.event.Topics;
+import com.shop.order_service.exception.InsufficientStockException;
+import com.shop.order_service.exception.OrderNotFoundException;
+import com.shop.order_service.repository.OrderRepository;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
 
     private final OrderRepository orderRepository;
     private final ProductClient productClient;
+    private final EventPublisher eventPublisher;
 
     // Deliberately NOT @Transactional: we make remote calls first, and only
     // the final save (repository.save) opens a short database transaction.
@@ -53,7 +65,26 @@ public class OrderService {
         }
 
         order.setTotalAmount(total);
-        return toResponse(orderRepository.save(order));
+        Order saved = orderRepository.save(order);
+
+        OrderCreatedEvent event = new OrderCreatedEvent(
+                saved.getId(), saved.getUserId(), saved.getTotalAmount(),
+                saved.getItems().stream()
+                        .map(i -> new OrderCreatedEvent.Item(i.getProductId(), i.getQuantity()))
+                        .toList());
+        eventPublisher.publish(Topics.ORDER_CREATED, String.valueOf(saved.getId()), event);
+
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public void cancelIfPending(Long orderId, String reason) {
+        orderRepository.findById(orderId).ifPresentOrElse(order -> {
+            if (order.getStatus() == OrderStatus.PENDING) {   // idempotent: only PENDING can be cancelled
+                order.setStatus(OrderStatus.CANCELLED);
+                log.warn("Order {} cancelled: {}", orderId, reason);
+            }
+        }, () -> log.warn("Order {} not found while cancelling", orderId));
     }
 
     @Transactional(readOnly = true)
