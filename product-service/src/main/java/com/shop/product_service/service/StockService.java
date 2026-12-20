@@ -90,4 +90,19 @@ public class StockService {
                 .createdAt(LocalDateTime.now())
                 .build());
     }
+    /** Called on payment.failed. Releases stock only if the reservation is still RESERVED. */
+    public void releaseForOrder(Long orderId) {
+        // Atomic status flip RESERVED -> RELEASED. findAndModify returns the OLD document,
+        // so a duplicate event finds nothing and releases nothing (idempotent).
+        Query query = new Query(Criteria.where("orderId").is(orderId).and("status").is("RESERVED"));
+        Update update = new Update().set("status", "RELEASED");
+        StockReservation reservation = mongoTemplate.findAndModify(query, update, StockReservation.class);
+
+        if (reservation == null) {
+            log.info("No active reservation for order {}, nothing to release", orderId);
+            return;
+        }
+        release(reservation.getItems());
+        log.info("Stock released for order {}", orderId);
+    }
 }

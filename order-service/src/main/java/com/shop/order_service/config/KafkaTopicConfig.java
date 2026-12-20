@@ -13,4 +13,14 @@ public class KafkaTopicConfig {
     public NewTopic orderCreatedTopic() {
         return TopicBuilder.name(Topics.ORDER_CREATED).partitions(3).replicas(1).build();
     }
+
+    @Bean
+    public NewTopic paymentCompletedTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_COMPLETED).partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic paymentFailedTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_FAILED).partitions(3).replicas(1).build();
+    }
 }

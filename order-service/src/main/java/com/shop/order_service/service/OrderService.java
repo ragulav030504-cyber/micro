@@ -87,6 +87,16 @@ public class OrderService {
         }, () -> log.warn("Order {} not found while cancelling", orderId));
     }
 
+    @Transactional
+    public void confirmIfPending(Long orderId) {
+        orderRepository.findById(orderId).ifPresentOrElse(order -> {
+            if (order.getStatus() == OrderStatus.PENDING) {   // idempotent
+                order.setStatus(OrderStatus.CONFIRMED);
+                log.info("Order {} confirmed", orderId);
+            }
+        }, () -> log.warn("Order {} not found while confirming", orderId));
+    }
+
     @Transactional(readOnly = true)
     public List<OrderResponse> getMyOrders(Long userId) {
         return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
